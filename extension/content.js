@@ -1521,18 +1521,75 @@
     };
   }
 
-  function readTrainerName() {
-    for (const el of document.querySelectorAll('div, span, strong, h2, h3')) {
-      if (!isVisible(el)) continue;
-      const r = el.getBoundingClientRect();
-      if (r.top < 70 || r.top > 220 || r.left > 420) continue;
-      const txt = (el.innerText || el.textContent || '').trim();
-      if (!txt || txt.length < 3 || txt.length > 22) continue;
-      const nl = normalizeText(txt);
-      if (/^nv\b/.test(nl) || nl.includes('votar') || nl.includes('vip') || nl.includes('time') || nl.includes('ticket')) continue;
-      if (!/[a-z]/.test(nl) || /[/%]/.test(txt)) continue;
-      return txt;
+  function isValidTrainerCandidate(raw) {
+    if (!raw || /[\r\n]/.test(raw)) return false;
+    const txt = raw.trim();
+    if (txt.length < 2 || txt.length > 24) return false;
+    if (/^\d[\d.,]*$/.test(txt) || /^\d[\d.,]*\s/.test(txt)) return false;
+    if (!/[a-zA-Z]/.test(txt)) return false;
+    if (/[/%]/.test(txt)) return false;
+    const nl = normalizeText(txt);
+    if (
+      nl === 'nv' ||
+      nl.includes('nv ') ||
+      nl.includes('dolar') ||
+      nl.includes('ticket') ||
+      nl.includes('votar') ||
+      nl.includes('vip') ||
+      nl.includes('agora') ||
+      nl.includes('amanha') ||
+      nl.includes('ganhe') ||
+      nl.includes('volte')
+    ) {
+      return false;
     }
+    return true;
+  }
+
+  function readTrainerName() {
+    // 1. Locate the player card level badge ("NV 403") in top-left corner
+    const nvBadges = [];
+    for (const el of document.querySelectorAll('div, span, strong, b, p')) {
+      if (!isVisible(el)) continue;
+      if (el.closest('#ps-autohunt-hud')) continue;
+      const txt = (el.innerText || el.textContent || '').trim();
+      if (!/^NV\s*\d{1,4}$/i.test(txt)) continue;
+      const parentTxt = normalizeText(el.parentElement?.parentElement?.innerText || '');
+      if (parentTxt.includes('sigma project')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.top < 280 && r.left < 420) {
+        nvBadges.push({ el, rect: r });
+      }
+    }
+
+    for (const { el: nvEl, rect: nr } of nvBadges) {
+      // Check immediate next sibling first
+      const sib = nvEl.nextElementSibling;
+      if (sib && isVisible(sib)) {
+        const sibRaw = sib.innerText || sib.textContent || '';
+        if (isValidTrainerCandidate(sibRaw)) return sibRaw.trim();
+      }
+
+      // Fallback: closest visible leaf element on the same horizontal line to the right
+      let best = null;
+      let bestDx = Infinity;
+      for (const cand of document.querySelectorAll('div, span, strong, b, p, h1, h2, h3')) {
+        if (cand === nvEl || cand.children.length > 0) continue;
+        if (!isVisible(cand) || cand.closest('#ps-autohunt-hud')) continue;
+        const er = cand.getBoundingClientRect();
+        if (Math.abs(er.top - nr.top) > 30) continue;
+        if (er.left < nr.right - 8 || er.left > nr.right + 260) continue;
+        const raw = cand.innerText || cand.textContent || '';
+        if (!isValidTrainerCandidate(raw)) continue;
+        const dx = er.left - nr.right;
+        if (dx < bestDx) {
+          bestDx = dx;
+          best = raw.trim();
+        }
+      }
+      if (best) return best;
+    }
+
     return null;
   }
 
@@ -1997,6 +2054,7 @@
   window.__psAutoHuntApi = {
     readCurrentRoute,
     readPlayerLevel,
+    readTrainerName,
     isHuntsModalOpen,
     openHuntsModal,
     closeHuntsModal,
@@ -2757,7 +2815,7 @@
     root.id = HUD_ID;
     root.innerHTML = `
       <div class="ps-header">
-        <span class="ps-brand">${pokeLogoSvg}<span>Poke Sigma Auto-Hunt</span><span class="ps-ver">v1.3.0</span></span>
+        <span class="ps-brand">${pokeLogoSvg}<span>Poke Sigma Auto-Hunt</span><span class="ps-ver">v1.3.1</span></span>
         <div class="ps-hdr-actions">
           <button type="button" class="ps-min-btn ps-bell-btn" title="Alertas sonoros / Windows">🔔</button>
           <button type="button" class="ps-min-btn ps-collapse-btn" title="Minimizar">—</button>

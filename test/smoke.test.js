@@ -538,6 +538,28 @@ async function runTests() {
     await page.evaluate(() => window.__psSetHudHidden(false));
     assert.strictEqual(await page.locator('#ps-autohunt-hud').isVisible(), true, 'Clean mode off should restore HUD');
 
+    // 12. v1.3.1 fix: readTrainerName picks nick beside NV badge, ignores currency text
+    await page.evaluate(() => {
+      const card = document.createElement('div');
+      card.style.cssText = 'position:fixed;top:16px;left:16px;width:280px;padding:8px;z-index:10;';
+      const topRow = document.createElement('div');
+      topRow.style.cssText = 'display:flex;align-items:center;gap:8px;';
+      const nv = document.createElement('span');
+      nv.textContent = 'NV 403';
+      const nick = document.createElement('span');
+      nick.textContent = 'D4NTAS';
+      topRow.appendChild(nv);
+      topRow.appendChild(nick);
+      const money = document.createElement('div');
+      money.style.marginTop = '40px';
+      money.innerText = '1.080.218\ndólares';
+      card.appendChild(topRow);
+      card.appendChild(money);
+      document.body.appendChild(card);
+    });
+    const trainerName = await page.evaluate(() => window.__psAutoHuntApi.readTrainerName());
+    assert.strictEqual(trainerName, 'D4NTAS', `Expected trainer name D4NTAS, got ${JSON.stringify(trainerName)}`);
+
     console.log('ALL SMOKE TESTS PASSED');
   } finally {
     await browser.close();

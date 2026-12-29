@@ -84,7 +84,7 @@
 │   ├── shinies.log     # Registro global de Shinies
 │   └── ui-prefs.txt    # Layout, divisão, zoom, mute, nomes e preferências
 └── runtime\
-    └── v1.3.0\         # Binário interno + WebView2Loader.dll
+    └── v1.3.1\         # Binário interno + WebView2Loader.dll
 ```
 
 ---

@@ -21,7 +21,7 @@ use wry::{
     MemoryUsageLevel, Rect, WebContext, WebView, WebViewBuilder, WebViewExtWindows,
 };
 
-const APP_VERSION: &str = "1.3.0";
+const APP_VERSION: &str = "1.3.1";
 const GAME_URL: &str = "https://poke.sigmaproject.online/play";
 const UPDATE_CHECK_URL: &str = "https://api.github.com/repos/MD4NT4S/pokesigmadual/releases/latest";
 const FALLBACK_CONTENT_JS: &str = include_str!("../../extension/content.js");
@@ -270,7 +270,7 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
             <circle cx="12" cy="12" r="1.5" fill="#e0f2fe"/>
           </svg>
           <span class="brand-title">POKE SIGMA</span>
-          <span class="ver">v1.3</span>
+          <span class="ver">v1.3.1</span>
         </div>
 
         <span class="acc-pill" id="pill-1" title="Duplo clique para renomear Conta 1"><span class="acc-dot"></span><span class="acc-name" id="name-1">Conta 1</span></span>
@@ -380,6 +380,27 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
         <div class="modal-note">Atalhos: Ctrl+0 (50/50) · Ctrl+1 (C1) · Ctrl+2 (C2) · Ctrl+Shift+M (Mutar) · Ctrl+Shift+H (Modo Limpo)</div>
       </div>
     </div>
+
+    <!-- Rename Account Modal -->
+    <div class="modal-backdrop" id="rename-modal">
+      <div class="modal-card" style="max-width:380px;">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title" id="rn-title">Renomear Conta 1</div>
+            <div class="modal-sub">Escolha um nome personalizado ou volte ao nick automático do jogo.</div>
+          </div>
+          <button type="button" class="modal-close" id="close-rename" title="Fechar">✕</button>
+        </div>
+        <label class="field">
+          Nome exibido na barra
+          <input type="text" id="rn-input" maxlength="20" placeholder="Ex.: MeuNick" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn-ghost" id="rn-auto" style="height:36px;">Usar automático</button>
+          <button type="button" class="btn-primary" id="rn-save">Salvar</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -437,14 +458,19 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
       send('ratio:50');
     });
 
-    // Double-click account pills to rename
+    // Double-click account pills to rename (in-app modal)
+    let rnAccountId = 1;
+    function openRenameModal(id) {
+      rnAccountId = id === 2 ? 2 : 1;
+      document.getElementById('rn-title').textContent = 'Renomear Conta ' + rnAccountId;
+      const input = document.getElementById('rn-input');
+      const custom = rnAccountId === 1 ? customName1 : customName2;
+      input.value = custom || accData[rnAccountId].trainer || '';
+      openModal(rnModal);
+      setTimeout(() => { input.focus(); input.select(); }, 60);
+    }
     [1, 2].forEach((id) => {
-      document.getElementById('pill-' + id).addEventListener('dblclick', () => {
-        const cur = document.getElementById('name-' + id).textContent;
-        const next = prompt('Nome para Conta ' + id + ' (deixe vazio para automático):', cur);
-        if (next === null) return;
-        send('rename:' + id + ':' + next.trim().slice(0, 20));
-      });
+      document.getElementById('pill-' + id).addEventListener('dblclick', () => openRenameModal(id));
     });
 
     const accData = {
@@ -587,17 +613,26 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
     // --- Modals ---
     const fbModal = document.getElementById('feedback-modal');
     const sumModal = document.getElementById('summary-modal');
+    const rnModal = document.getElementById('rename-modal');
+    const rnInput = document.getElementById('rn-input');
 
     function closeAllModals() {
       fbModal.classList.remove('open');
       sumModal.classList.remove('open');
+      rnModal.classList.remove('open');
       send('modal:close');
     }
     function openModal(el) {
       fbModal.classList.remove('open');
       sumModal.classList.remove('open');
+      rnModal.classList.remove('open');
       el.classList.add('open');
       send('modal:open');
+    }
+
+    function saveRename() {
+      send('rename:' + rnAccountId + ':' + rnInput.value.trim().slice(0, 20));
+      closeAllModals();
     }
 
     document.getElementById('open-feedback').addEventListener('click', () => {
@@ -617,14 +652,26 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
     });
     document.getElementById('close-feedback').addEventListener('click', closeAllModals);
     document.getElementById('close-summary').addEventListener('click', closeAllModals);
+    document.getElementById('close-rename').addEventListener('click', closeAllModals);
+    document.getElementById('rn-save').addEventListener('click', saveRename);
+    document.getElementById('rn-auto').addEventListener('click', () => {
+      send('rename:' + rnAccountId + ':');
+      closeAllModals();
+    });
+    rnInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveRename();
+      }
+    });
     document.getElementById('clear-shinies').addEventListener('click', () => send('shinies:clear'));
-    [fbModal, sumModal].forEach((m) => {
+    [fbModal, sumModal, rnModal].forEach((m) => {
       m.addEventListener('click', (e) => { if (e.target === m) closeAllModals(); });
     });
 
     // Global shortcuts inside topbar too
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && (fbModal.classList.contains('open') || sumModal.classList.contains('open'))) {
+      if (e.key === 'Escape' && (fbModal.classList.contains('open') || sumModal.classList.contains('open') || rnModal.classList.contains('open'))) {
         closeAllModals();
         return;
       }
