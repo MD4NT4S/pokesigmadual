@@ -46,6 +46,8 @@ jobs:
         run: node scripts/generateIcon.js
 
       - name: Build poke-sigma-dual (release)
+        env:
+          WEB3FORMS_KEY: ${{ secrets.WEB3FORMS_KEY }}
         run: cargo build --release --manifest-path rust-app/Cargo.toml
 
       - name: Copy x64 WebView2Loader.dll next to executable

@@ -1,6 +1,6 @@
 {
   "name": "poke-sigma-dual",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "scripts": {
     "start": "rust-app\\target\\release\\poke-sigma-dual.exe",

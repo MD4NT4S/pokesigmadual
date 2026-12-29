@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
@@ -18,7 +20,7 @@ use wry::{
     Rect, WebContext, WebView, WebViewBuilder, WebViewExtWindows,
 };
 
-const APP_VERSION: &str = "1.2.2";
+const APP_VERSION: &str = "1.2.3";
 const GAME_URL: &str = "https://poke.sigmaproject.online/play";
 const UPDATE_CHECK_URL: &str = "https://api.github.com/repos/MD4NT4S/pokesigmadual/releases/latest";
 const FALLBACK_CONTENT_JS: &str = include_str!("../../extension/content.js");
@@ -247,7 +249,7 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
             <circle cx="12" cy="12" r="1.5" fill="#e0f2fe"/>
           </svg>
           <span class="brand-title">POKE SIGMA</span>
-          <span class="ver">v1.2.2</span>
+          <span class="ver">v1.2.3</span>
         </div>
 
         <span class="acc-pill"><span class="acc-dot"></span>Conta 1</span>
@@ -504,8 +506,8 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
     fbSend.addEventListener('click', () => {
       const msg = fbMsg.value.trim();
       const nick = fbNick.value.trim() || 'Não informado';
-      if (msg.length < 4) {
-        showStatus('Escreva pelo menos algumas palavras antes de enviar.', false);
+      if (msg.length < 10) {
+        showStatus('Escreva pelo menos 10 caracteres descrevendo a sugestão ou bug.', false);
         return;
       }
 
@@ -514,12 +516,9 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
       clearStatus();
 
       const payload = {
-        _subject: '[Poke Sigma Dual] ' + selectedCat + ' de ' + nick,
-        _captcha: 'false',
         categoria: selectedCat,
         nick,
-        mensagem: msg,
-        app: 'Poke Sigma Dual v1.2.2',
+        message: msg,
       };
       send('feedback:' + JSON.stringify(payload));
     });
@@ -868,8 +867,156 @@ fn show_windows_toast(title: String, body: String) {
     });
 }
 
-fn send_feedback_async(payload_json: String, proxy: EventLoopProxy<UserEvent>) {
-    const ENDPOINT: &str = "https://formsubmit.co/ajax/645e60b7f68fe2499d5ad867ebf36d1b";
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn simple_hash(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn read_fb_limit_state(path: &Path) -> (Vec<u64>, u64) {
+    let now = now_unix_secs();
+    let mut timestamps = Vec::new();
+    let mut last_hash: u64 = 0;
+
+    if let Ok(content) = fs::read_to_string(path) {
+        for line in content.lines() {
+            if let Some(ts_str) = line.strip_prefix("ts=") {
+                if let Ok(ts) = ts_str.trim().parse::<u64>() {
+                    if now.saturating_sub(ts) < 86_400 {
+                        timestamps.push(ts);
+                    }
+                }
+            } else if let Some(h_str) = line.strip_prefix("last_hash=") {
+                if let Ok(h) = h_str.trim().parse::<u64>() {
+                    last_hash = h;
+                }
+            }
+        }
+    }
+
+    timestamps.sort_unstable();
+    (timestamps, last_hash)
+}
+
+fn record_fb_limit_success(path: &Path, msg_hash: u64) {
+    let (mut timestamps, _) = read_fb_limit_state(path);
+    timestamps.push(now_unix_secs());
+    let mut out = String::new();
+    for ts in timestamps {
+        out.push_str(&format!("ts={ts}\n"));
+    }
+    out.push_str(&format!("last_hash={msg_hash}\n"));
+    let _ = fs::write(path, out);
+}
+
+fn validate_feedback(limit_path: &Path, msg: &str) -> Result<u64, String> {
+    const COOLDOWN_SECS: u64 = 300; // 5 minutes
+    const MAX_PER_DAY: usize = 3;
+
+    let trimmed = msg.trim();
+    if trimmed.chars().count() < 10 {
+        return Err("Escreva pelo menos 10 caracteres antes de enviar.".to_string());
+    }
+
+    let distinct: HashSet<char> = trimmed
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    if distinct.len() < 3 {
+        return Err("Escreva uma mensagem válida (não apenas caracteres repetidos).".to_string());
+    }
+
+    let normalized: String = trimmed
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let msg_hash = simple_hash(&normalized);
+
+    let (timestamps, last_hash) = read_fb_limit_state(limit_path);
+    if msg_hash == last_hash && !timestamps.is_empty() {
+        return Err("Essa mesma mensagem já foi enviada recentemente.".to_string());
+    }
+
+    if timestamps.len() >= MAX_PER_DAY {
+        return Err("Limite diário atingido (máximo de 3 sugestões a cada 24h).".to_string());
+    }
+
+    if let Some(&last_ts) = timestamps.last() {
+        let elapsed = now_unix_secs().saturating_sub(last_ts);
+        if elapsed < COOLDOWN_SECS {
+            let wait = COOLDOWN_SECS - elapsed;
+            let mins = wait / 60;
+            let secs = wait % 60;
+            return Err(format!(
+                "Aguarde {}m {:02}s antes de enviar outra sugestão.",
+                mins, secs
+            ));
+        }
+    }
+
+    Ok(msg_hash)
+}
+
+fn send_feedback_async(
+    raw_json: String,
+    limit_path: PathBuf,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    const ENDPOINT: &str = "https://api.web3forms.com/submit";
+    let access_key = option_env!("WEB3FORMS_KEY")
+        .filter(|s| !s.is_empty())
+        .unwrap_or("b82b45b0-ac8e-4b4f-81d4-d836a1aca3b0");
+
+    let categoria = extract_json_str(&raw_json, "categoria").unwrap_or_else(|| "Sugestão".to_string());
+    let nick = extract_json_str(&raw_json, "nick").unwrap_or_else(|| "Não informado".to_string());
+    let message = extract_json_str(&raw_json, "message").unwrap_or_default();
+
+    let msg_hash = match validate_feedback(&limit_path, &message) {
+        Ok(h) => h,
+        Err(err_msg) => {
+            let _ = proxy.send_event(UserEvent::FeedbackResult(false, err_msg));
+            return;
+        }
+    };
+
+    let subject = format!("[Poke Sigma Dual] {} de {}", categoria, nick);
+    let payload_json = format!(
+        r#"{{"access_key":"{}","botcheck":"","subject":"{}","from_name":"Poke Sigma Dual","name":"{}","categoria":"{}","app":"Poke Sigma Dual v{}","message":"{}"}}"#,
+        json_escape(access_key),
+        json_escape(&subject),
+        json_escape(&nick),
+        json_escape(&categoria),
+        APP_VERSION,
+        json_escape(&message),
+    );
 
     std::thread::spawn(move || {
         let mut cmd = Command::new("curl.exe");
@@ -877,7 +1024,7 @@ fn send_feedback_async(payload_json: String, proxy: EventLoopProxy<UserEvent>) {
             .args([
                 "-sS",
                 "--max-time",
-                "25",
+                "15",
                 "-X",
                 "POST",
                 ENDPOINT,
@@ -886,9 +1033,7 @@ fn send_feedback_async(payload_json: String, proxy: EventLoopProxy<UserEvent>) {
                 "-H",
                 "Accept: application/json",
                 "-H",
-                "Origin: https://github.com",
-                "-H",
-                "Referer: https://github.com/MD4NT4S/pokesigmadual",
+                "User-Agent: PokeSigmaDual/1.2.3",
                 "--data-binary",
                 "@-",
             ])
@@ -906,18 +1051,17 @@ fn send_feedback_async(payload_json: String, proxy: EventLoopProxy<UserEvent>) {
                         let out = String::from_utf8_lossy(&output.stdout).trim().to_string();
                         let out_low = out.to_lowercase();
                         if output.status.success()
-                            && (out_low.contains("\"success\":\"true\"")
-                                || out_low.contains("\"success\":true"))
+                            && (out_low.contains("\"success\":true")
+                                || out_low.contains("\"success\": true")
+                                || out_low.contains("\"success\":\"true\""))
                         {
+                            record_fb_limit_success(&limit_path, msg_hash);
                             (true, "Enviado com sucesso! Obrigado pela sugestão.".to_string())
-                        } else if out_low.contains("activat") || out_low.contains("confirm") {
-                            (
-                                true,
-                                "E-mail de ativação enviado! Abra o e-mail cadastrado e clique em 'Activate Form' uma única vez.".to_string(),
-                            )
                         } else {
                             let err_txt = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                            let detail = if !out.is_empty() {
+                            let detail = if let Some(m) = extract_json_str(&out, "message") {
+                                m.chars().take(120).collect::<String>()
+                            } else if !out.is_empty() {
                                 out.chars().take(120).collect::<String>()
                             } else if !err_txt.is_empty() {
                                 err_txt.chars().take(120).collect::<String>()
@@ -1021,6 +1165,7 @@ fn main() {
     let conta1_dir = profiles_dir.join("rust-conta-1");
     let conta2_dir = profiles_dir.join("rust-conta-2");
     let prefs_path = profiles_dir.join("ui-prefs.txt");
+    let fb_limit_path = profiles_dir.join("fb-limit.txt");
 
     let _ = fs::create_dir_all(&topbar_dir);
     let _ = fs::create_dir_all(&conta1_dir);
@@ -1259,7 +1404,7 @@ fn main() {
                     );
                 }
                 UserEvent::SendFeedback(payload_json) => {
-                    send_feedback_async(payload_json, fb_proxy.clone());
+                    send_feedback_async(payload_json, fb_limit_path.clone(), fb_proxy.clone());
                 }
                 UserEvent::FeedbackResult(ok, msg) => {
                     let js = format!(
