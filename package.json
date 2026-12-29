@@ -1,0 +1,14 @@
+{
+  "name": "poke-sigma-auto-hunt",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "rust-app\\target\\release\\poke-sigma-dual.exe",
+    "build:rust": "cargo build --release --manifest-path rust-app/Cargo.toml",
+    "start:chrome": "powershell -NoProfile -ExecutionPolicy Bypass -File src/launchSideBySide.ps1",
+    "test": "node test/smoke.test.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}

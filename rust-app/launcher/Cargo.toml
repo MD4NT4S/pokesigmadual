@@ -1,0 +1,9 @@
+[package]
+name = "PokeSigmaDual"
+version = "1.2.1"
+edition = "2021"
+
+[profile.release]
+lto = true
+opt-level = "z"
+strip = true

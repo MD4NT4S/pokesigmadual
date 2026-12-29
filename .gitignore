@@ -1,0 +1,15 @@
+# Dados pessoais e logins (NUNCA enviar ao GitHub!)
+profiles/
+logs/
+*.log
+
+# Dependências e builds
+node_modules/
+rust-app/target/
+rust-app/launcher/target/
+dist/
+
+# Arquivos temporários do SO
+Thumbs.db
+Desktop.ini
+.DS_Store

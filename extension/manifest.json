@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Poke Sigma Auto-Hunt",
+  "version": "1.0.0",
+  "description": "Troca automática de hunts no Poke Sigma usando o filtro Só não capturados.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://poke.sigmaproject.online/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
