@@ -7,7 +7,7 @@ use std::process::Command;
 
 const APP_EXE: &[u8] = include_bytes!("../../target/release/poke-sigma-dual.exe");
 const WEBVIEW_DLL: &[u8] = include_bytes!("../../target/release/WebView2Loader.dll");
-const APP_VERSION: &str = "v1.2.3";
+const APP_VERSION: &str = "v1.3.0";
 
 fn runtime_dir() -> PathBuf {
     let base = env::var_os("LOCALAPPDATA")

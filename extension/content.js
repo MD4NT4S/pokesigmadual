@@ -5,6 +5,7 @@
   const STYLE_ID = 'ps-autohunt-style';
   const CONFIG_KEY = 'ps_autohunt_config_v1';
   const HISTORY_KEY = 'ps_autohunt_history_v1';
+  const SHINIES_KEY = 'ps_autohunt_shinies_v1';
   const AUTORESUME_KEY = 'ps_autohunt_autoresume';
 
   const STATUS_COLORS = {
@@ -134,6 +135,37 @@
     } catch {
       // ignore storage errors
     }
+  }
+
+  function loadShinies() {
+    try {
+      const raw = localStorage.getItem(SHINIES_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function recordShiny({ route = '', message = '' } = {}) {
+    const cleanRoute = route || (readCurrentRoute()?.species || '-');
+    const cleanMsg = String(message || '').replace(/[\r\n|]+/g, ' ').trim();
+    const entry = {
+      route: cleanRoute,
+      message: cleanMsg,
+      time: new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
+      timestamp: Date.now(),
+    };
+    try {
+      const list = loadShinies();
+      list.unshift(entry);
+      localStorage.setItem(SHINIES_KEY, JSON.stringify(list.slice(0, 60)));
+    } catch {
+      // ignore storage errors
+    }
+    sendToApp(`shiny:${JSON.stringify({ route: entry.route, message: entry.message, time: entry.time })}`);
+    return entry;
   }
 
   function loadConfig() {
@@ -1516,6 +1548,22 @@
     return false;
   }
 
+  function checkTasksReady() {
+    for (const el of document.querySelectorAll('button, a, div, section')) {
+      if (!isVisible(el)) continue;
+      const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt.length > 60) continue;
+      const nl = normalizeText(txt);
+      if (!nl.includes('tarefas')) continue;
+      // Match numeric badge on TAREFAS widget (ignoring "semana 45/100")
+      const cleaned = nl.replace(/semana\s*\d+\s*\/\s*\d+/g, '').replace(/\d+\s*\/\s*\d+/g, '');
+      if (/\b([1-9]\d?)\b/.test(cleaned)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   const seenShinyMsgs = new Set();
   function checkShinyAlert() {
     const trainer = normalizeText(readTrainerName() || '');
@@ -1689,7 +1737,9 @@
       }
 
       if (stats.shinyCaptures > 0 || stats.shinyKills > 0) {
-        pushDesktopNotify('Shiny detectado!', `${cand.name}: ${stats.shinyCaptures} capturado(s) / ${stats.shinyKills} abatido(s).`);
+        const msg = `${cand.name}: ${stats.shinyCaptures} capturado(s) / ${stats.shinyKills} abatido(s).`;
+        recordShiny({ route: cand.name, message: msg });
+        pushDesktopNotify('Shiny detectado!', msg);
       }
 
       const entry = {
@@ -1970,7 +2020,10 @@
     setMaxLevelFilter,
     loadHistory,
     clearHistory,
+    loadShinies,
+    recordShiny,
     checkVoteReady,
+    checkTasksReady,
     checkShinyAlert,
     checkDisconnectHealth,
     runHuntCheck,
@@ -2001,7 +2054,17 @@
   let collapsed = false;
   let showHistory = false;
   let lastVoteReady = false;
+  let lastTasksReady = false;
+  let hudHidden = false;
   let badHealthStreak = 0;
+
+  window.__psSetHudHidden = (hidden) => {
+    hudHidden = Boolean(hidden);
+    const root = document.getElementById(HUD_ID);
+    if (root) {
+      root.style.display = hudHidden ? 'none' : '';
+    }
+  };
 
   function clearDailyResetTimer() {
     if (dailyResetTimer) {
@@ -2041,19 +2104,38 @@
 
   function pushStatusToTopbar() {
     const active = Boolean(state.running || state.xpRunning);
+    const trainer = readTrainerName() || '';
+    const curRouteObj = readCurrentRoute();
+    const activeRoute = state.currentRoute && state.currentRoute !== '-' ? state.currentRoute : (curRouteObj?.species || '');
     let badge = '';
+    let xpPerHour = 0;
+    let goldPerHour = 0;
+
+    if (state.xpRanking && state.xpRanking.length > 0) {
+      const top = state.xpRanking[0];
+      xpPerHour = Math.round(Number(top.xpPerHour) || 0);
+      goldPerHour = Math.round(Number(top.goldPerHour) || 0);
+    } else if (activeRoute) {
+      const normRoute = normalizeText(activeRoute);
+      const saved = loadHistory().find((h) => normalizeText(h.name) === normRoute);
+      if (saved) {
+        xpPerHour = Math.round(Number(saved.xpPerHour) || 0);
+        goldPerHour = Math.round(Number(saved.goldPerHour) || 0);
+      }
+    }
+
     if (state.xpRunning) {
       badge = state.status;
     } else if (state.running) {
-      badge = state.currentRoute && state.currentRoute !== '-' ? state.currentRoute : 'Capturando';
+      badge = activeRoute || 'Capturando';
     } else if (state.xpRanking && state.xpRanking.length > 0) {
       const top = state.xpRanking[0];
       badge = `${top.name} · ${formatMetric(config.xpMetric === 'gold' ? top.goldPerHour : top.xpPerHour, config.xpMetric)}`;
-    } else {
-      const cur = readCurrentRoute();
-      if (cur) badge = cur.species;
+    } else if (activeRoute) {
+      badge = activeRoute;
     }
-    sendToApp(`status:${JSON.stringify({ route: state.currentRoute || '', badge, active })}`);
+
+    sendToApp(`status:${JSON.stringify({ trainer, route: activeRoute, badge, active, xpPerHour, goldPerHour })}`);
   }
 
   function setLog(msg) {
@@ -2675,7 +2757,7 @@
     root.id = HUD_ID;
     root.innerHTML = `
       <div class="ps-header">
-        <span class="ps-brand">${pokeLogoSvg}<span>Poke Sigma Auto-Hunt</span><span class="ps-ver">v1.2.3</span></span>
+        <span class="ps-brand">${pokeLogoSvg}<span>Poke Sigma Auto-Hunt</span><span class="ps-ver">v1.3.0</span></span>
         <div class="ps-hdr-actions">
           <button type="button" class="ps-min-btn ps-bell-btn" title="Alertas sonoros / Windows">🔔</button>
           <button type="button" class="ps-min-btn ps-collapse-btn" title="Minimizar">—</button>
@@ -2946,6 +3028,7 @@
     xpMinInput.addEventListener('change', onConfigChange);
 
     renderHud();
+    if (hudHidden) root.style.display = 'none';
     return root;
   }
 
@@ -3073,7 +3156,7 @@
     }
     pushStatusToTopbar();
 
-    // Background Vote-Ready & Shiny alerts
+    // Background Vote-Ready, Tasks-Ready & Shiny alerts
     if (config.alertsEnabled) {
       const voteNow = checkVoteReady();
       if (voteNow && !lastVoteReady) {
@@ -3081,8 +3164,15 @@
       }
       lastVoteReady = voteNow;
 
+      const tasksNow = checkTasksReady();
+      if (tasksNow && !lastTasksReady) {
+        pushDesktopNotify('Tarefa pronta!', 'Há recompensa disponível para resgatar em TAREFAS.');
+      }
+      lastTasksReady = tasksNow;
+
       const shinyMsg = checkShinyAlert();
       if (shinyMsg) {
+        recordShiny({ message: shinyMsg });
         pushDesktopNotify('Shiny detectado!', shinyMsg);
       }
     }
@@ -3103,6 +3193,35 @@
       }
     }
   }, 5000);
+
+  // Global quick shortcuts forwarded to the Rust shell
+  window.addEventListener('keydown', (e) => {
+    const active = document.activeElement;
+    const isTyping =
+      active &&
+      (active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        active.tagName === 'SELECT' ||
+        active.isContentEditable);
+    if (isTyping || !e.ctrlKey || e.altKey) return;
+
+    if (!e.shiftKey && e.key === '0') {
+      e.preventDefault();
+      sendToApp('shortcut:layout:split');
+    } else if (!e.shiftKey && e.key === '1') {
+      e.preventDefault();
+      sendToApp('shortcut:layout:left');
+    } else if (!e.shiftKey && e.key === '2') {
+      e.preventDefault();
+      sendToApp('shortcut:layout:right');
+    } else if (e.shiftKey && e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      sendToApp('shortcut:mute:all');
+    } else if (e.shiftKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      sendToApp('shortcut:hud:toggle');
+    }
+  });
 
   // Resume Capture mode automatically after watchdog reconnect
   try {

@@ -520,6 +520,24 @@ async function runTests() {
     });
     assert.strictEqual((await page.evaluate(() => window.__psAutoHuntApi.checkDisconnectHealth())).ok, false, 'Should detect disconnect banner');
 
+    // 11. v1.3.0 features: TAREFAS ready alert, Shiny log, Clean Mode HUD toggle
+    assert.strictEqual(await page.evaluate(() => window.__psAutoHuntApi.checkTasksReady()), false, 'Tasks should not be ready yet');
+    await page.evaluate(() => {
+      const t = document.createElement('div');
+      t.textContent = '1 TAREFAS semana 45/100';
+      document.body.appendChild(t);
+    });
+    assert.strictEqual(await page.evaluate(() => window.__psAutoHuntApi.checkTasksReady()), true, 'Should detect TAREFAS ready badge');
+
+    await page.evaluate(() => window.__psAutoHuntApi.recordShiny({ route: 'VENONAT', message: 'Shiny Venonat capturado!' }));
+    const shinies = await page.evaluate(() => window.__psAutoHuntApi.loadShinies());
+    assert.ok(shinies.length >= 1 && shinies[0].route === 'VENONAT', 'Should persist Shiny log entry');
+
+    await page.evaluate(() => window.__psSetHudHidden(true));
+    assert.strictEqual(await page.locator('#ps-autohunt-hud').isVisible(), false, 'Clean mode should hide HUD');
+    await page.evaluate(() => window.__psSetHudHidden(false));
+    assert.strictEqual(await page.locator('#ps-autohunt-hud').isVisible(), true, 'Clean mode off should restore HUD');
+
     console.log('ALL SMOKE TESTS PASSED');
   } finally {
     await browser.close();
