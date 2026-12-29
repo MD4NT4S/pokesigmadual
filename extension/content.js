@@ -2675,7 +2675,7 @@
     root.id = HUD_ID;
     root.innerHTML = `
       <div class="ps-header">
-        <span class="ps-brand">${pokeLogoSvg}<span>Poke Sigma Auto-Hunt</span><span class="ps-ver">v1.2.1</span></span>
+        <span class="ps-brand">${pokeLogoSvg}<span>Poke Sigma Auto-Hunt</span><span class="ps-ver">v1.2.2</span></span>
         <div class="ps-hdr-actions">
           <button type="button" class="ps-min-btn ps-bell-btn" title="Alertas sonoros / Windows">🔔</button>
           <button type="button" class="ps-min-btn ps-collapse-btn" title="Minimizar">—</button>

@@ -86,7 +86,7 @@ O **Poke Sigma Dual** foi projetado para ser 100% seguro para compartilhar entre
 │   ├── rust-topbar\    # Cache da barra superior
 │   └── ui-prefs.txt    # Layout, divisão, zoom, mute e Sempre no Topo
 └── runtime\
-    └── v1.2.1\         # Binário interno + WebView2Loader.dll
+    └── v1.2.2\         # Binário interno + WebView2Loader.dll
 ```
 
 > Ao baixar uma versão nova, a pasta `profiles\` é **preservada intacta** — você não perde logins, preferências nem histórico.

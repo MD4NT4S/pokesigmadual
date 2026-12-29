@@ -18,7 +18,7 @@ use wry::{
     Rect, WebContext, WebView, WebViewBuilder, WebViewExtWindows,
 };
 
-const APP_VERSION: &str = "1.2.1";
+const APP_VERSION: &str = "1.2.2";
 const GAME_URL: &str = "https://poke.sigmaproject.online/play";
 const UPDATE_CHECK_URL: &str = "https://api.github.com/repos/MD4NT4S/pokesigmadual/releases/latest";
 const FALLBACK_CONTENT_JS: &str = include_str!("../../extension/content.js");
@@ -247,7 +247,7 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
             <circle cx="12" cy="12" r="1.5" fill="#e0f2fe"/>
           </svg>
           <span class="brand-title">POKE SIGMA</span>
-          <span class="ver">v1.2.1</span>
+          <span class="ver">v1.2.2</span>
         </div>
 
         <span class="acc-pill"><span class="acc-dot"></span>Conta 1</span>
@@ -519,7 +519,7 @@ const TOPBAR_HTML: &str = r##"<!DOCTYPE html>
         categoria: selectedCat,
         nick,
         mensagem: msg,
-        app: 'Poke Sigma Dual v1.2.1',
+        app: 'Poke Sigma Dual v1.2.2',
       };
       send('feedback:' + JSON.stringify(payload));
     });
@@ -877,7 +877,7 @@ fn send_feedback_async(payload_json: String, proxy: EventLoopProxy<UserEvent>) {
             .args([
                 "-sS",
                 "--max-time",
-                "15",
+                "25",
                 "-X",
                 "POST",
                 ENDPOINT,
@@ -886,9 +886,9 @@ fn send_feedback_async(payload_json: String, proxy: EventLoopProxy<UserEvent>) {
                 "-H",
                 "Accept: application/json",
                 "-H",
-                "Origin: https://pokesigma-dual.app",
+                "Origin: https://github.com",
                 "-H",
-                "Referer: https://pokesigma-dual.app/",
+                "Referer: https://github.com/MD4NT4S/pokesigmadual",
                 "--data-binary",
                 "@-",
             ])
