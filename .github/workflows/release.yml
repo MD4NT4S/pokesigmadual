@@ -1,0 +1,76 @@
+name: Release Windows Executable
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Rust GNU toolchain
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustup default stable-x86_64-pc-windows-gnu
+          foreach ($dir in @('C:\msys64\mingw64\bin', 'C:\mingw64\bin')) {
+            if (Test-Path (Join-Path $dir 'windres.exe')) {
+              $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              Write-Host "Added MinGW bin: $dir"
+              break
+            }
+          }
+
+      - name: Verify toolchain
+        run: |
+          rustc --version
+          cargo --version
+          windres --version | Select-Object -First 1
+
+      - name: Generate neon Pokeball icon assets
+        run: node scripts/generateIcon.js
+
+      - name: Build poke-sigma-dual (release)
+        run: cargo build --release --manifest-path rust-app/Cargo.toml
+
+      - name: Copy x64 WebView2Loader.dll next to executable
+        run: |
+          $dll = Get-ChildItem -Path 'rust-app/target/release/build' -Filter 'WebView2Loader.dll' -Recurse |
+            Where-Object { $_.FullName -match 'x64' } |
+            Select-Object -First 1
+          if (-not $dll) { throw 'WebView2Loader.dll (x64) not found!' }
+          Copy-Item $dll.FullName 'rust-app/target/release/WebView2Loader.dll' -Force
+          Write-Host "Copied: $($dll.FullName)"
+
+      - name: Build standalone launcher PokeSigmaDual.exe (release)
+        run: cargo build --release --manifest-path rust-app/launcher/Cargo.toml
+
+      - name: Package dist files
+        run: |
+          New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
+          Copy-Item 'rust-app/launcher/target/release/PokeSigmaDual.exe' 'dist/PokeSigmaDual.exe' -Force
+          Compress-Archive -Path 'dist/PokeSigmaDual.exe' -DestinationPath 'dist/PokeSigmaDual.zip' -Force
+          Get-ChildItem 'dist' | Select-Object Name, Length
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/PokeSigmaDual.exe
+            dist/PokeSigmaDual.zip
+          generate_release_notes: true
